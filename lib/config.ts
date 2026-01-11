@@ -58,3 +58,33 @@ export function getCodexMode(pluginConfig: PluginConfig): boolean {
 	// Use config setting (defaults to true)
 	return pluginConfig.codexMode ?? true;
 }
+
+/**
+ * Get the effective base URL
+ * Priority: environment variable > config file > undefined
+ *
+ * @param pluginConfig - Plugin configuration from file
+ * @returns Base URL or undefined
+ */
+export function getBaseUrl(pluginConfig: PluginConfig): string | undefined {
+	// Environment variable takes precedence
+	if (process.env.CODEX_BASE_URL) {
+		return process.env.CODEX_BASE_URL;
+	}
+	return pluginConfig.baseUrl;
+}
+
+/**
+ * Get the effective API key
+ * Priority: environment variable > config file > undefined
+ *
+ * @param pluginConfig - Plugin configuration from file
+ * @returns API key or undefined
+ */
+export function getApiKey(pluginConfig: PluginConfig): string | undefined {
+	// Environment variable takes precedence
+	if (process.env.CODEX_API_KEY) {
+		return process.env.CODEX_API_KEY;
+	}
+	return pluginConfig.apiKey;
+}

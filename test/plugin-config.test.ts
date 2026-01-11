@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { loadPluginConfig, getCodexMode } from '../lib/config.js';
+import { loadPluginConfig, getCodexMode, getBaseUrl, getApiKey } from '../lib/config.js';
 import type { PluginConfig } from '../lib/types.js';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -18,18 +18,32 @@ vi.mock('node:fs', async () => {
 describe('Plugin Configuration', () => {
 	const mockExistsSync = vi.mocked(fs.existsSync);
 	const mockReadFileSync = vi.mocked(fs.readFileSync);
-	let originalEnv: string | undefined;
+	let originalCodexMode: string | undefined;
+	let originalBaseUrl: string | undefined;
+	let originalApiKey: string | undefined;
 
 	beforeEach(() => {
-		originalEnv = process.env.CODEX_MODE;
+		originalCodexMode = process.env.CODEX_MODE;
+		originalBaseUrl = process.env.CODEX_BASE_URL;
+		originalApiKey = process.env.CODEX_API_KEY;
 		vi.clearAllMocks();
 	});
 
 	afterEach(() => {
-		if (originalEnv === undefined) {
+		if (originalCodexMode === undefined) {
 			delete process.env.CODEX_MODE;
 		} else {
-			process.env.CODEX_MODE = originalEnv;
+			process.env.CODEX_MODE = originalCodexMode;
+		}
+		if (originalBaseUrl === undefined) {
+			delete process.env.CODEX_BASE_URL;
+		} else {
+			process.env.CODEX_BASE_URL = originalBaseUrl;
+		}
+		if (originalApiKey === undefined) {
+			delete process.env.CODEX_API_KEY;
+		} else {
+			process.env.CODEX_API_KEY = originalApiKey;
 		}
 	});
 
@@ -87,6 +101,43 @@ describe('Plugin Configuration', () => {
 			expect(config).toEqual({ codexMode: true });
 			expect(consoleSpy).toHaveBeenCalled();
 			consoleSpy.mockRestore();
+		});
+
+		it('should load baseUrl from config file', () => {
+			mockExistsSync.mockReturnValue(true);
+			mockReadFileSync.mockReturnValue(JSON.stringify({
+				baseUrl: 'https://my-server.com/v1'
+			}));
+
+			const config = loadPluginConfig();
+
+			expect(config.baseUrl).toBe('https://my-server.com/v1');
+		});
+
+		it('should load apiKey from config file', () => {
+			mockExistsSync.mockReturnValue(true);
+			mockReadFileSync.mockReturnValue(JSON.stringify({
+				apiKey: 'sk-my-custom-key'
+			}));
+
+			const config = loadPluginConfig();
+
+			expect(config.apiKey).toBe('sk-my-custom-key');
+		});
+
+		it('should load all config fields together', () => {
+			mockExistsSync.mockReturnValue(true);
+			mockReadFileSync.mockReturnValue(JSON.stringify({
+				codexMode: false,
+				baseUrl: 'https://custom-api.com',
+				apiKey: 'sk-test-123'
+			}));
+
+			const config = loadPluginConfig();
+
+			expect(config.codexMode).toBe(false);
+			expect(config.baseUrl).toBe('https://custom-api.com');
+			expect(config.apiKey).toBe('sk-test-123');
 		});
 	});
 
@@ -158,6 +209,64 @@ describe('Plugin Configuration', () => {
 
 			// Test 3: default when neither set
 			expect(getCodexMode({})).toBe(true);
+		});
+	});
+
+	describe('getBaseUrl', () => {
+		it('should return undefined when not configured', () => {
+			delete process.env.CODEX_BASE_URL;
+			const config: PluginConfig = {};
+
+			const result = getBaseUrl(config);
+
+			expect(result).toBeUndefined();
+		});
+
+		it('should return config value when env var not set', () => {
+			delete process.env.CODEX_BASE_URL;
+			const config: PluginConfig = { baseUrl: 'https://config-url.com' };
+
+			const result = getBaseUrl(config);
+
+			expect(result).toBe('https://config-url.com');
+		});
+
+		it('should prioritize env var over config', () => {
+			process.env.CODEX_BASE_URL = 'https://env-url.com';
+			const config: PluginConfig = { baseUrl: 'https://config-url.com' };
+
+			const result = getBaseUrl(config);
+
+			expect(result).toBe('https://env-url.com');
+		});
+	});
+
+	describe('getApiKey', () => {
+		it('should return undefined when not configured', () => {
+			delete process.env.CODEX_API_KEY;
+			const config: PluginConfig = {};
+
+			const result = getApiKey(config);
+
+			expect(result).toBeUndefined();
+		});
+
+		it('should return config value when env var not set', () => {
+			delete process.env.CODEX_API_KEY;
+			const config: PluginConfig = { apiKey: 'sk-config-key' };
+
+			const result = getApiKey(config);
+
+			expect(result).toBe('sk-config-key');
+		});
+
+		it('should prioritize env var over config', () => {
+			process.env.CODEX_API_KEY = 'sk-env-key';
+			const config: PluginConfig = { apiKey: 'sk-config-key' };
+
+			const result = getApiKey(config);
+
+			expect(result).toBe('sk-env-key');
 		});
 	});
 });

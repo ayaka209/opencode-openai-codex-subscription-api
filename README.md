@@ -55,6 +55,30 @@ npx -y opencode-openai-codex-auth@latest --uninstall --all
 - Legacy (OpenCode v1.0.209 and below): `config/opencode-legacy.json`
 
 Minimal configs are not supported for GPT‑5.x; use the full configs above.
+
+### Custom API Key Mode
+
+You can use a custom API endpoint instead of ChatGPT OAuth. Create `~/.opencode/openai-codex-auth-config.json`:
+
+```json
+{
+  "baseUrl": "https://your-api-server.com/v1",
+  "apiKey": "sk-your-api-key"
+}
+```
+
+Or use environment variables (takes priority over config file):
+
+```bash
+export CODEX_BASE_URL="https://your-api-server.com/v1"
+export CODEX_API_KEY="sk-your-api-key"
+```
+
+| Config Field | Env Variable | Description |
+|-------------|--------------|-------------|
+| `baseUrl` | `CODEX_BASE_URL` | Custom API base URL |
+| `apiKey` | `CODEX_API_KEY` | API key (replaces OAuth) |
+| `codexMode` | `CODEX_MODE` | Enable CODEX_MODE (default: true) |
 ---
 ## ✅ Features
 - ChatGPT Plus/Pro OAuth authentication (official flow)

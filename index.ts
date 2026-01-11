@@ -33,7 +33,7 @@ import {
 } from "./lib/auth/auth.js";
 import { openBrowserUrl } from "./lib/auth/browser.js";
 import { startLocalOAuthServer } from "./lib/auth/server.js";
-import { getCodexMode, loadPluginConfig } from "./lib/config.js";
+import { getCodexMode, getBaseUrl, getApiKey, loadPluginConfig } from "./lib/config.js";
 import {
 	AUTH_LABELS,
 	CODEX_BASE_URL,
@@ -110,23 +110,12 @@ export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
 			 * @returns SDK configuration object or empty object for non-OAuth auth
 			 */
 			async loader(getAuth: () => Promise<Auth>, provider: unknown) {
-				const auth = await getAuth();
+				// Load plugin configuration first
+				const pluginConfig = loadPluginConfig();
+				const customApiKey = getApiKey(pluginConfig);
+				const customBaseUrl = getBaseUrl(pluginConfig);
+				const codexMode = getCodexMode(pluginConfig);
 
-				// Only handle OAuth auth type, skip API key auth
-				if (auth.type !== "oauth") {
-					return {};
-				}
-
-				// Extract ChatGPT account ID from JWT access token
-				const decoded = decodeJWT(auth.access);
-				const accountId = decoded?.[JWT_CLAIM_PATH]?.chatgpt_account_id;
-
-				if (!accountId) {
-					logDebug(
-						`[${PLUGIN_NAME}] ${ERROR_MESSAGES.NO_ACCOUNT_ID} (skipping plugin)`,
-					);
-					return {};
-				}
 				// Extract user configuration (global + per-model options)
 				const providerConfig = provider as
 					| { options?: Record<string, unknown>; models?: UserConfig["models"] }
@@ -136,15 +125,42 @@ export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
 					models: providerConfig?.models || {},
 				};
 
-				// Load plugin configuration and determine CODEX_MODE
-				// Priority: CODEX_MODE env var > config file > default (true)
-				const pluginConfig = loadPluginConfig();
-				const codexMode = getCodexMode(pluginConfig);
+				// Determine auth mode: custom API key or OAuth
+				let accessToken: string;
+				let accountId: string;
+
+				if (customApiKey) {
+					// API key mode: use custom apiKey directly
+					accessToken = customApiKey;
+					accountId = "api-key-mode"; // placeholder, not used in API key mode
+					logDebug(`[${PLUGIN_NAME}] Using custom API key mode`);
+				} else {
+					// OAuth mode: extract from auth
+					const auth = await getAuth();
+					if (auth.type !== "oauth") {
+						return {};
+					}
+
+					const decoded = decodeJWT(auth.access);
+					const extractedAccountId = decoded?.[JWT_CLAIM_PATH]?.chatgpt_account_id;
+
+					if (!extractedAccountId) {
+						logDebug(
+							`[${PLUGIN_NAME}] ${ERROR_MESSAGES.NO_ACCOUNT_ID} (skipping plugin)`,
+						);
+						return {};
+					}
+					accessToken = auth.access;
+					accountId = extractedAccountId;
+				}
+
+				// Determine base URL
+				const effectiveBaseUrl = customBaseUrl || CODEX_BASE_URL;
 
 				// Return SDK configuration
 				return {
-					apiKey: DUMMY_API_KEY,
-					baseURL: CODEX_BASE_URL,
+					apiKey: customApiKey || DUMMY_API_KEY,
+					baseURL: effectiveBaseUrl,
 					/**
 					 * Custom fetch implementation for Codex API
 					 *
@@ -164,10 +180,14 @@ export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
 						input: Request | string | URL,
 						init?: RequestInit,
 					): Promise<Response> {
-						// Step 1: Check and refresh token if needed
-						let currentAuth = await getAuth();
-						if (shouldRefreshToken(currentAuth)) {
-							currentAuth = await refreshAndUpdateToken(currentAuth, client);
+						// Step 1: Check and refresh token if needed (OAuth mode only)
+						let currentAccessToken = accessToken;
+						if (!customApiKey) {
+							let currentAuth = await getAuth();
+							if (shouldRefreshToken(currentAuth)) {
+								currentAuth = await refreshAndUpdateToken(currentAuth, client);
+							}
+							currentAccessToken = currentAuth.type === "oauth" ? currentAuth.access : "";
 						}
 
 						// Step 2: Extract and rewrite URL for Codex backend
@@ -189,13 +209,11 @@ export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
 						);
 						const requestInit = transformation?.updatedInit ?? init;
 
-						// Step 4: Create headers with OAuth and ChatGPT account info
-						const accessToken =
-							currentAuth.type === "oauth" ? currentAuth.access : "";
+						// Step 4: Create headers with auth info
 						const headers = createCodexHeaders(
 							requestInit,
 							accountId,
-							accessToken,
+							currentAccessToken,
 							{
 								model: transformation?.body.model,
 								promptCacheKey: (transformation?.body as any)?.prompt_cache_key,

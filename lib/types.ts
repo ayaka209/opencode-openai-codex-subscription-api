@@ -9,6 +9,16 @@ export interface PluginConfig {
 	 * @default true
 	 */
 	codexMode?: boolean;
+	/**
+	 * Custom base URL for API requests
+	 * @example "https://my-server.com/v1"
+	 */
+	baseUrl?: string;
+	/**
+	 * API key for authentication (replaces OAuth)
+	 * @example "sk-xxx"
+	 */
+	apiKey?: string;
 }
 
 /**
