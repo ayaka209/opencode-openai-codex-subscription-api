@@ -1,116 +1,65 @@
 /**
- * OpenAI ChatGPT (Codex) OAuth Authentication Plugin for opencode
+ * OpenAI Custom API Plugin for opencode
  *
- * COMPLIANCE NOTICE:
- * This plugin uses OpenAI's official OAuth authentication flow (the same method
- * used by OpenAI's official Codex CLI at https://github.com/openai/codex).
+ * This plugin allows using custom API endpoints with opencode.
+ * Configure via environment variables or config file:
+ * - CODEX_BASE_URL / baseUrl: Custom API base URL
+ * - CODEX_API_KEY / apiKey: API key for authentication
  *
- * INTENDED USE: Personal development and coding assistance with your own
- * ChatGPT Plus/Pro subscription.
- *
- * NOT INTENDED FOR: Commercial resale, multi-user services, high-volume
- * automated extraction, or any use that violates OpenAI's Terms of Service.
- *
- * Users are responsible for ensuring their usage complies with:
- * - OpenAI Terms of Use: https://openai.com/policies/terms-of-use/
- * - OpenAI Usage Policies: https://openai.com/policies/usage-policies/
- *
- * For production applications, use the OpenAI Platform API: https://platform.openai.com/
- *
- * @license MIT with Usage Disclaimer (see LICENSE file)
- * @author numman-ali
+ * @license MIT
  * @repository https://github.com/numman-ali/opencode-openai-codex-auth
  */
 
 import type { Plugin, PluginInput } from "@opencode-ai/plugin";
 import type { Auth } from "@opencode-ai/sdk";
-import {
-	createAuthorizationFlow,
-	decodeJWT,
-	exchangeAuthorizationCode,
-	parseAuthorizationInput,
-	REDIRECT_URI,
-} from "./lib/auth/auth.js";
-import { openBrowserUrl } from "./lib/auth/browser.js";
-import { startLocalOAuthServer } from "./lib/auth/server.js";
 import { getCodexMode, getBaseUrl, getApiKey, loadPluginConfig } from "./lib/config.js";
 import {
 	AUTH_LABELS,
 	CODEX_BASE_URL,
 	DUMMY_API_KEY,
-	ERROR_MESSAGES,
-	JWT_CLAIM_PATH,
 	LOG_STAGES,
-	OPENAI_HEADER_VALUES,
-	OPENAI_HEADERS,
 	PLUGIN_NAME,
 	PROVIDER_ID,
 } from "./lib/constants.js";
-import { logRequest, logDebug } from "./lib/logger.js";
+import { logRequest } from "./lib/logger.js";
 import {
 	createCodexHeaders,
 	extractRequestUrl,
 	handleErrorResponse,
 	handleSuccessResponse,
-	refreshAndUpdateToken,
 	rewriteUrlForCodex,
-	shouldRefreshToken,
 	transformRequestForCodex,
 } from "./lib/request/fetch-helpers.js";
 import type { UserConfig } from "./lib/types.js";
 
 /**
- * OpenAI Codex OAuth authentication plugin for opencode
+ * OpenAI Custom API plugin for opencode
  *
- * This plugin enables opencode to use OpenAI's Codex backend via ChatGPT Plus/Pro
- * OAuth authentication, allowing users to leverage their ChatGPT subscription
- * instead of OpenAI Platform API credits.
+ * This plugin enables opencode to use custom OpenAI-compatible API endpoints.
  *
  * @example
  * ```json
  * {
- *   "plugin": ["opencode-openai-codex-auth"],
- *   "model": "openai/gpt-5-codex"
+ *   "plugin": ["@ayaka209/opencode-openai-codex-auth"],
+ *   "model": "openai/gpt-4"
  * }
  * ```
  */
 export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
-	const buildManualOAuthFlow = (pkce: { verifier: string }, url: string) => ({
-		url,
-		method: "code" as const,
-		instructions: AUTH_LABELS.INSTRUCTIONS_MANUAL,
-		callback: async (input: string) => {
-			const parsed = parseAuthorizationInput(input);
-			if (!parsed.code) {
-				return { type: "failed" as const };
-			}
-			const tokens = await exchangeAuthorizationCode(
-				parsed.code,
-				pkce.verifier,
-				REDIRECT_URI,
-			);
-			return tokens?.type === "success" ? tokens : { type: "failed" as const };
-		},
-	});
+	console.log(`[${PLUGIN_NAME}] Plugin initialized`);
+
 	return {
 		auth: {
 			provider: PROVIDER_ID,
 			/**
-			 * Loader function that configures OAuth authentication and request handling
-			 *
-			 * This function:
-			 * 1. Validates OAuth authentication
-			 * 2. Extracts ChatGPT account ID from access token
-			 * 3. Loads user configuration from opencode.json
-			 * 4. Fetches Codex system instructions from GitHub (cached)
-			 * 5. Returns SDK configuration with custom fetch implementation
+			 * Loader function that configures API key authentication and request handling
 			 *
 			 * @param getAuth - Function to retrieve current auth state
 			 * @param provider - Provider configuration from opencode.json
-			 * @returns SDK configuration object or empty object for non-OAuth auth
+			 * @returns SDK configuration object
 			 */
 			async loader(getAuth: () => Promise<Auth>, provider: unknown) {
-				// Load plugin configuration first
+				// Load plugin configuration
 				const pluginConfig = loadPluginConfig();
 				const customApiKey = getApiKey(pluginConfig);
 				const customBaseUrl = getBaseUrl(pluginConfig);
@@ -125,79 +74,57 @@ export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
 					models: providerConfig?.models || {},
 				};
 
-				// Determine auth mode: custom API key or OAuth
+				// Determine auth mode: config API key > user-entered API key
 				let accessToken: string;
-				let accountId: string;
+				const auth = await getAuth();
 
 				if (customApiKey) {
-					// API key mode: use custom apiKey directly
+					// Config/env API key mode
 					accessToken = customApiKey;
-					accountId = "api-key-mode"; // placeholder, not used in API key mode
-					logDebug(`[${PLUGIN_NAME}] Using custom API key mode`);
+					console.log(`[${PLUGIN_NAME}] Using config API key mode`);
+					console.log(`[${PLUGIN_NAME}] Base URL: ${customBaseUrl || CODEX_BASE_URL}`);
+				} else if (auth.type === "api" && auth.key) {
+					// User-entered API key mode (via opencode auth)
+					accessToken = auth.key;
+					console.log(`[${PLUGIN_NAME}] Using user-entered API key mode`);
+					console.log(`[${PLUGIN_NAME}] Base URL: ${customBaseUrl || CODEX_BASE_URL}`);
 				} else {
-					// OAuth mode: extract from auth
-					const auth = await getAuth();
-					if (auth.type !== "oauth") {
-						return {};
-					}
-
-					const decoded = decodeJWT(auth.access);
-					const extractedAccountId = decoded?.[JWT_CLAIM_PATH]?.chatgpt_account_id;
-
-					if (!extractedAccountId) {
-						logDebug(
-							`[${PLUGIN_NAME}] ${ERROR_MESSAGES.NO_ACCOUNT_ID} (skipping plugin)`,
-						);
-						return {};
-					}
-					accessToken = auth.access;
-					accountId = extractedAccountId;
+					// No valid auth
+					console.log(`[${PLUGIN_NAME}] No valid API key found, skipping plugin`);
+					return {};
 				}
 
-				// Determine base URL
+				// Determine base URL and API key
 				const effectiveBaseUrl = customBaseUrl || CODEX_BASE_URL;
+				const effectiveApiKey = customApiKey || (auth.type === "api" ? auth.key : DUMMY_API_KEY);
 
 				// Return SDK configuration
 				return {
-					apiKey: customApiKey || DUMMY_API_KEY,
+					apiKey: effectiveApiKey,
 					baseURL: effectiveBaseUrl,
 					/**
-					 * Custom fetch implementation for Codex API
+					 * Custom fetch implementation for API requests
 					 *
 					 * Handles:
-					 * - Token refresh when expired
-					 * - URL rewriting for Codex backend
+					 * - URL rewriting
 					 * - Request body transformation
-					 * - OAuth header injection
-					 * - SSE to JSON conversion for non-tool requests
+					 * - Header injection
+					 * - SSE to JSON conversion for non-streaming requests
 					 * - Error handling and logging
 					 *
 					 * @param input - Request URL or Request object
 					 * @param init - Request options
-					 * @returns Response from Codex API
+					 * @returns Response from API
 					 */
 					async fetch(
 						input: Request | string | URL,
 						init?: RequestInit,
 					): Promise<Response> {
-						// Step 1: Check and refresh token if needed (OAuth mode only)
-						let currentAccessToken = accessToken;
-						if (!customApiKey) {
-							let currentAuth = await getAuth();
-							if (shouldRefreshToken(currentAuth)) {
-								currentAuth = await refreshAndUpdateToken(currentAuth, client);
-							}
-							currentAccessToken = currentAuth.type === "oauth" ? currentAuth.access : "";
-						}
-
-						// Step 2: Extract and rewrite URL for Codex backend
+						// Step 1: Extract and rewrite URL
 						const originalUrl = extractRequestUrl(input);
 						const url = rewriteUrlForCodex(originalUrl);
 
-						// Step 3: Transform request body with model-specific Codex instructions
-						// Instructions are fetched per model family (codex-max, codex, gpt-5.1)
-						// Capture original stream value before transformation
-						// generateText() sends no stream field, streamText() sends stream=true
+						// Step 2: Transform request body
 						const originalBody = init?.body ? JSON.parse(init.body as string) : {};
 						const isStreaming = originalBody.stream === true;
 
@@ -209,24 +136,25 @@ export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
 						);
 						const requestInit = transformation?.updatedInit ?? init;
 
-						// Step 4: Create headers with auth info
+						// Step 3: Create headers with auth info
 						const headers = createCodexHeaders(
 							requestInit,
-							accountId,
-							currentAccessToken,
+							"api-key-mode",
+							accessToken,
 							{
 								model: transformation?.body.model,
 								promptCacheKey: (transformation?.body as any)?.prompt_cache_key,
 							},
 						);
 
-						// Step 5: Make request to Codex API
+						// Step 4: Make request
+						console.log(`[${PLUGIN_NAME}] Request: ${transformation?.body?.model || 'unknown'} -> ${url}`);
 						const response = await fetch(url, {
 							...requestInit,
 							headers,
 						});
 
-						// Step 6: Log response
+						// Step 5: Log response
 						logRequest(LOG_STAGES.RESPONSE, {
 							status: response.status,
 							ok: response.ok,
@@ -234,7 +162,7 @@ export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
 							headers: Object.fromEntries(response.headers.entries()),
 						});
 
-						// Step 7: Handle error or success response
+						// Step 6: Handle error or success response
 						if (!response.ok) {
 							return await handleErrorResponse(response);
 						}
@@ -243,71 +171,11 @@ export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
 					},
 				};
 			},
-				methods: [
-					{
-						label: AUTH_LABELS.OAUTH,
-						type: "oauth" as const,
-					/**
-					 * OAuth authorization flow
-					 *
-					 * Steps:
-					 * 1. Generate PKCE challenge and state for security
-					 * 2. Start local OAuth callback server on port 1455
-					 * 3. Open browser to OpenAI authorization page
-					 * 4. Wait for user to complete login
-					 * 5. Exchange authorization code for tokens
-					 *
-					 * @returns Authorization flow configuration
-					 */
-					authorize: async () => {
-						const { pkce, state, url } = await createAuthorizationFlow();
-						const serverInfo = await startLocalOAuthServer({ state });
-
-						// Attempt to open browser automatically
-						openBrowserUrl(url);
-
-						if (!serverInfo.ready) {
-							serverInfo.close();
-							return buildManualOAuthFlow(pkce, url);
-						}
-
-						return {
-							url,
-							method: "auto" as const,
-							instructions: AUTH_LABELS.INSTRUCTIONS,
-							callback: async () => {
-								const result = await serverInfo.waitForCode(state);
-								serverInfo.close();
-
-								if (!result) {
-									return { type: "failed" as const };
-								}
-
-								const tokens = await exchangeAuthorizationCode(
-									result.code,
-									pkce.verifier,
-									REDIRECT_URI,
-								);
-
-								return tokens?.type === "success"
-									? tokens
-									: { type: "failed" as const };
-							},
-						};
-					},
-					},
-					{
-						label: AUTH_LABELS.OAUTH_MANUAL,
-						type: "oauth" as const,
-						authorize: async () => {
-							const { pkce, url } = await createAuthorizationFlow();
-							return buildManualOAuthFlow(pkce, url);
-						},
-					},
-					{
-						label: AUTH_LABELS.API_KEY,
-						type: "api" as const,
-					},
+			methods: [
+				{
+					label: AUTH_LABELS.API_KEY,
+					type: "api" as const,
+				},
 			],
 		},
 	};

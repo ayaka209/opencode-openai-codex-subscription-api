@@ -1,5 +1,5 @@
 {
-  "name": "opencode-openai-codex-auth",
+  "name": "@ayaka209/opencode-openai-codex-auth",
   "version": "4.4.0",
   "description": "OpenAI ChatGPT (Codex backend) OAuth auth plugin for opencode - use your ChatGPT Plus/Pro subscription instead of API credits",
   "main": "./dist/index.js",
@@ -28,7 +28,7 @@
     "url": "https://github.com/numman-ali/opencode-openai-codex-auth/issues"
   },
   "scripts": {
-    "build": "tsc && cp lib/oauth-success.html dist/lib/",
+    "build": "tsc && shx cp lib/oauth-success.html dist/lib/",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -57,6 +57,7 @@
     "@opencode-ai/sdk": "^1.0.150",
     "@types/node": "^24.6.2",
     "@vitest/ui": "^3.2.4",
+    "shx": "^0.3.4",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4"
   },
