@@ -9,7 +9,8 @@ const SCRIPT_PATH = resolve(process.cwd(), 'scripts', 'install-opencode-codex-au
 
 const runInstaller = (args: string[], homeDir: string) => {
 	execFileSync(process.execPath, [SCRIPT_PATH, ...args], {
-		env: { ...process.env, HOME: homeDir },
+		// Windows 使用 USERPROFILE，Unix 使用 HOME
+		env: { ...process.env, HOME: homeDir, USERPROFILE: homeDir },
 		stdio: 'pipe',
 	});
 };
@@ -37,7 +38,7 @@ describe('Install script', () => {
 			'opencode.jsonc',
 			`{
   // My existing config
-  "plugin": ["some-other-plugin@1.2.3", "opencode-openai-codex-auth@4.2.0"],
+  "plugin": ["some-other-plugin@1.2.3", "@ayaka209/opencode-openai-codex-auth@4.2.0"],
   "provider": {
     "openai": {
       "timeout": 60000,
@@ -51,7 +52,7 @@ describe('Install script', () => {
 
 		const { content, data } = readJsoncFile(configPath);
 		expect(content).toContain('// My existing config');
-		expect(data.plugin).toContain('opencode-openai-codex-auth');
+		expect(data.plugin).toContain('@ayaka209/opencode-openai-codex-auth');
 		expect(data.plugin).toContain('some-other-plugin@1.2.3');
 		expect(data.provider.openai.timeout).toBe(60000);
 		expect(data.provider.openai.models['custom-model']).toBeDefined();
@@ -63,7 +64,7 @@ describe('Install script', () => {
 		const jsoncPath = writeConfig(
 			homeDir,
 			'opencode.jsonc',
-			`{ "plugin": ["opencode-openai-codex-auth@4.2.0"] }`,
+			`{ "plugin": ["@ayaka209/opencode-openai-codex-auth@4.2.0"] }`,
 		);
 		const jsonPath = writeConfig(
 			homeDir,
@@ -75,7 +76,7 @@ describe('Install script', () => {
 		runInstaller(['--no-cache-clear'], homeDir);
 
 		const { data } = readJsoncFile(jsoncPath);
-		expect(data.plugin).toContain('opencode-openai-codex-auth');
+		expect(data.plugin).toContain('@ayaka209/opencode-openai-codex-auth');
 		const jsonAfter = readFileSync(jsonPath, 'utf-8');
 		expect(jsonAfter).toBe(jsonBefore);
 	});
@@ -86,7 +87,7 @@ describe('Install script', () => {
 		const configPath = join(homeDir, '.config', 'opencode', 'opencode.jsonc');
 		expect(existsSync(configPath)).toBe(true);
 		const { data } = readJsoncFile(configPath);
-		expect(data.plugin).toContain('opencode-openai-codex-auth');
+		expect(data.plugin).toContain('@ayaka209/opencode-openai-codex-auth');
 	});
 
 	it('uninstall removes plugin models but keeps custom config', () => {
@@ -95,7 +96,7 @@ describe('Install script', () => {
 			homeDir,
 			'opencode.jsonc',
 			`{
-  "plugin": ["some-other-plugin@1.2.3", "opencode-openai-codex-auth@4.2.0"],
+  "plugin": ["some-other-plugin@1.2.3", "@ayaka209/opencode-openai-codex-auth@4.2.0"],
   "provider": {
     "openai": {
       "timeout": 60000,
@@ -126,7 +127,7 @@ describe('Install script', () => {
 		writeConfig(
 			homeDir,
 			'opencode.jsonc',
-			`{ "plugin": ["opencode-openai-codex-auth@4.2.0"] }`,
+			`{ "plugin": ["@ayaka209/opencode-openai-codex-auth@4.2.0"] }`,
 		);
 
 		const opencodeDir = join(homeDir, '.opencode');

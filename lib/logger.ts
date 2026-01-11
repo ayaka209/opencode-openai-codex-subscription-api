@@ -6,17 +6,39 @@ import { PLUGIN_NAME } from "./constants.js";
 // Logging configuration
 export const LOGGING_ENABLED = process.env.ENABLE_PLUGIN_REQUEST_LOGGING === "1";
 export const DEBUG_ENABLED = process.env.DEBUG_CODEX_PLUGIN === "1" || LOGGING_ENABLED;
-const LOG_DIR = join(homedir(), ".opencode", "logs", "codex-plugin");
-
-// Log startup message about logging state
-if (LOGGING_ENABLED) {
-	console.log(`[${PLUGIN_NAME}] Request logging ENABLED - logs will be saved to:`, LOG_DIR);
-}
-if (DEBUG_ENABLED && !LOGGING_ENABLED) {
-	console.log(`[${PLUGIN_NAME}] Debug logging ENABLED`);
-}
+const LOG_DIR = join(homedir(), ".config", "opencode", "logs", "codex-plugin");
 
 let requestCounter = 0;
+
+// Store client reference for logging via opencode API
+let opencodeClient: any = null;
+
+/**
+ * Set the opencode client for logging
+ */
+export function setLoggerClient(client: any): void {
+	opencodeClient = client;
+}
+
+/**
+ * Log via opencode API if available
+ */
+async function logToOpencode(level: "debug" | "info" | "error" | "warn", message: string, extra?: Record<string, unknown>): Promise<void> {
+	if (opencodeClient?.log?.post) {
+		try {
+			await opencodeClient.log.post({
+				body: {
+					service: PLUGIN_NAME,
+					level,
+					message,
+					extra,
+				},
+			});
+		} catch {
+			// Silently fail if logging fails
+		}
+	}
+}
 
 /**
  * Log request data to file (only when LOGGING_ENABLED is true)
@@ -51,10 +73,10 @@ export function logRequest(stage: string, data: Record<string, unknown>): void {
 			),
 			"utf8",
 		);
-		console.log(`[${PLUGIN_NAME}] Logged ${stage} to ${filename}`);
+		logToOpencode("debug", `Logged ${stage} to ${filename}`);
 	} catch (e) {
 		const error = e as Error;
-		console.error(`[${PLUGIN_NAME}] Failed to write log:`, error.message);
+		logToOpencode("error", `Failed to write log: ${error.message}`);
 	}
 }
 
@@ -65,12 +87,16 @@ export function logRequest(stage: string, data: Record<string, unknown>): void {
  */
 export function logDebug(message: string, data?: unknown): void {
 	if (!DEBUG_ENABLED) return;
+	logToOpencode("debug", message, data ? { data } : undefined);
+}
 
-	if (data !== undefined) {
-		console.log(`[${PLUGIN_NAME}] ${message}`, data);
-	} else {
-		console.log(`[${PLUGIN_NAME}] ${message}`);
-	}
+/**
+ * Log info message
+ * @param message - Info message
+ * @param data - Optional data to log
+ */
+export function logInfo(message: string, data?: unknown): void {
+	logToOpencode("info", message, data ? { data } : undefined);
 }
 
 /**
@@ -80,9 +106,14 @@ export function logDebug(message: string, data?: unknown): void {
  */
 export function logWarn(message: string, data?: unknown): void {
 	if (!DEBUG_ENABLED && !LOGGING_ENABLED) return;
-	if (data !== undefined) {
-		console.warn(`[${PLUGIN_NAME}] ${message}`, data);
-	} else {
-		console.warn(`[${PLUGIN_NAME}] ${message}`);
-	}
+	logToOpencode("warn", message, data ? { data } : undefined);
+}
+
+/**
+ * Log error
+ * @param message - Error message
+ * @param data - Optional data to log
+ */
+export function logError(message: string, data?: unknown): void {
+	logToOpencode("error", message, data ? { data } : undefined);
 }

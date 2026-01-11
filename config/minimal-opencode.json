@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["opencode-openai-codex-auth"],
+  "plugin": ["@ayaka209/opencode-openai-codex-auth"],
   "provider": {
     "openai": {
       "options": {

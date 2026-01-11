@@ -18,10 +18,9 @@ import {
 	CODEX_BASE_URL,
 	DUMMY_API_KEY,
 	LOG_STAGES,
-	PLUGIN_NAME,
 	PROVIDER_ID,
 } from "./lib/constants.js";
-import { logRequest } from "./lib/logger.js";
+import { logRequest, logInfo, logDebug, setLoggerClient } from "./lib/logger.js";
 import {
 	createCodexHeaders,
 	extractRequestUrl,
@@ -46,7 +45,9 @@ import type { UserConfig } from "./lib/types.js";
  * ```
  */
 export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
-	console.log(`[${PLUGIN_NAME}] Plugin initialized`);
+	// 设置 logger client 以使用 opencode 的日志系统
+	setLoggerClient(client);
+	logInfo("Plugin initialized");
 
 	return {
 		auth: {
@@ -81,17 +82,17 @@ export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
 				if (customApiKey) {
 					// Config/env API key mode
 					accessToken = customApiKey;
-					console.log(`[${PLUGIN_NAME}] Using config API key mode`);
-					console.log(`[${PLUGIN_NAME}] Base URL: ${customBaseUrl || CODEX_BASE_URL}`);
-					console.log(`[${PLUGIN_NAME}] Config file: ~/.config/opencode/openai-codex-auth-config.json`);
+					logInfo("Using config API key mode");
+					logInfo(`Base URL: ${customBaseUrl || CODEX_BASE_URL}`);
+					logDebug("Config file: ~/.config/opencode/openai-codex-auth-config.json");
 				} else if (auth.type === "api" && auth.key) {
 					// User-entered API key mode (via opencode auth)
 					accessToken = auth.key;
-					console.log(`[${PLUGIN_NAME}] Using user-entered API key mode`);
-					console.log(`[${PLUGIN_NAME}] Base URL: ${customBaseUrl || CODEX_BASE_URL}`);
+					logInfo("Using user-entered API key mode");
+					logInfo(`Base URL: ${customBaseUrl || CODEX_BASE_URL}`);
 				} else {
 					// No valid auth
-					console.log(`[${PLUGIN_NAME}] No valid API key found, skipping plugin`);
+					logInfo("No valid API key found, skipping plugin");
 					return {};
 				}
 
@@ -152,9 +153,9 @@ export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
 						const originalModel = originalBody.model || 'unknown';
 						const transformedModel = transformation?.body?.model || originalModel;
 						if (originalModel !== transformedModel) {
-							console.log(`[${PLUGIN_NAME}] Model: ${originalModel} -> ${transformedModel}`);
+							logDebug(`Model: ${originalModel} -> ${transformedModel}`);
 						}
-						console.log(`[${PLUGIN_NAME}] Request: ${transformedModel} -> ${url}`);
+						logDebug(`Request: ${transformedModel} -> ${url}`);
 						const response = await fetch(url, {
 							...requestInit,
 							headers,
