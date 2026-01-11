@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import type { PluginConfig } from "./types.js";
 
-const CONFIG_PATH = join(homedir(), ".opencode", "openai-codex-auth-config.json");
+// Windows: ~/.config/opencode/, Unix: ~/.config/opencode/
+const CONFIG_PATH = join(homedir(), ".config", "opencode", "openai-codex-auth-config.json");
 
 /**
  * Default plugin configuration

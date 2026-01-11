@@ -83,6 +83,7 @@ export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
 					accessToken = customApiKey;
 					console.log(`[${PLUGIN_NAME}] Using config API key mode`);
 					console.log(`[${PLUGIN_NAME}] Base URL: ${customBaseUrl || CODEX_BASE_URL}`);
+					console.log(`[${PLUGIN_NAME}] Config file: ~/.config/opencode/openai-codex-auth-config.json`);
 				} else if (auth.type === "api" && auth.key) {
 					// User-entered API key mode (via opencode auth)
 					accessToken = auth.key;
@@ -120,9 +121,9 @@ export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
 						input: Request | string | URL,
 						init?: RequestInit,
 					): Promise<Response> {
-						// Step 1: Extract and rewrite URL
+						// Step 1: Extract URL (only rewrite for Codex backend, not custom URLs)
 						const originalUrl = extractRequestUrl(input);
-						const url = rewriteUrlForCodex(originalUrl);
+						const url = customBaseUrl ? originalUrl : rewriteUrlForCodex(originalUrl);
 
 						// Step 2: Transform request body
 						const originalBody = init?.body ? JSON.parse(init.body as string) : {};
@@ -148,7 +149,12 @@ export const OpenAIAuthPlugin: Plugin = async ({ client }: PluginInput) => {
 						);
 
 						// Step 4: Make request
-						console.log(`[${PLUGIN_NAME}] Request: ${transformation?.body?.model || 'unknown'} -> ${url}`);
+						const originalModel = originalBody.model || 'unknown';
+						const transformedModel = transformation?.body?.model || originalModel;
+						if (originalModel !== transformedModel) {
+							console.log(`[${PLUGIN_NAME}] Model: ${originalModel} -> ${transformedModel}`);
+						}
+						console.log(`[${PLUGIN_NAME}] Request: ${transformedModel} -> ${url}`);
 						const response = await fetch(url, {
 							...requestInit,
 							headers,
