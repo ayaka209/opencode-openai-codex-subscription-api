@@ -83,16 +83,9 @@ function convertModelsToConfig(models: OpenAIModel[]): NonNullable<ProviderConfi
 	const result: NonNullable<ProviderConfig['models']> = {};
 	
 	for (const model of models) {
+		// 只设置 name，其他字段让 opencode 使用默认值
 		result[model.id] = {
 			name: model.id,
-			limit: {
-				context: 128000, // 默认 context limit
-				output: 16384,   // 默认 output limit
-			},
-			modalities: {
-				input: ['text'],
-				output: ['text'],
-			},
 		};
 	}
 	
